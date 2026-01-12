@@ -1,0 +1,963 @@
+---
+title: "Perceived vs Actual Difficulty of Diagnostic Test: A Comparison Between Students
+  and Experts"
+author: "Group 3 / Zhonghao Shao, Alex Wang, Tianchang Lu, Jiawu Wang, Xuze Chen"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(readr)
+library(sirt)
+library(ggplot2)
+library(correlation)
+library(tibble)
+library(knitr)
+library(patchwork)
+library(ggrepel)
+library(kableExtra)
+```
+# Introduction
+In this project we look at how well students and experts can sense the difficulty of mathematics questions, and how those impressions line up with how real students actually perform. Our data come from an undergraduate study in which 31 mathematics lecturers and PhD students (treated as “experts”) and 83 first-year engineering students were each shown pairs of questions from a diagnostic test. For each pair, they were asked to choose which question would be more difficult for incoming first-year students. Some participants saw the questions together with worked model solutions while others only saw the questions themselves.
+
+In what follows, we distinguish between two notions of difficulty. Perceived difficulty is derived from these comparative judgements: it is based purely on human impressions, not on test scores. Actual difficulty is taken from the marks achieved by large cohorts of first-year engineering students on similar diagnostic tests over several years. To turn the pairwise comparisons into a single difficulty scale for the 20 items, we use the Bradley–Terry model introduced in the course, a standard model for analysing paired-comparison data (Bradley, 1952). This model assigns each question a latent “difficulty parameter” based on the probability that it is judged harder than another item.
+
+Using these model-based difficulty estimates, we address four main questions:
+
+1. To what extent do experts and students agree in their perceived item difficulty?
+
+2. How internally consistent are judgements within each group, as measured by item separation reliability (SSR) and split-half reliability (SHR)?
+
+3. How well do perceived difficulty estimates predict actual difficulty, as observed in large-scale student performance data?
+
+4.How robust are these findings when we restrict attention to only the even-numbered or odd-numbered questions?
+
+To investigate these questions, we fit Bradley–Terry models to each judgement dataset and then carry out several additional analyses. Pearson correlations are used to quantify the association between expert and student estimates, and between perceived difficulty and observed item performance. We compute SSR as a summary of how well the Bradley–Terry scale separates items by difficulty, and we use SHR to assess the internal consistency of judgements within each group via split-half comparisons. Finally, by repeating the analysis separately for even- and odd-numbered items, we check whether our conclusions depend on the particular subset of questions used. Together, these steps allow us to examine how accurately students and experts can anticipate mathematical challenge and to consider what this implies for the design of diagnostic assessments in higher education.
+
+# Data 
+
+This study draws on two main sources of data:
+
+-(1) Comparative judgement data provided by university students and mathematics lecturers.
+
+-(2) Performance data from a diagnostic mathematics test sat by incoming first-year engineering students at the University of Edinburgh (with cohorts from 2017–2022; the 2021 cohort is our main point of reference).
+
+The judgement data are organised into nine separate datasets. The expert datasets contain responses from mathematics lecturers and PhD students, while the student datasets come from a first-year engineering mathematics class. In each case, participants saw pairs of items from a 20-question diagnostic test and were asked to choose which of the two would be more difficult for typical first-year entrants. These pairwise decisions form the raw material from which we infer an underlying difficulty scale for the 20 items.
+
+The datasets differ along a few simple design dimensions. To study the effect of item set size on reliability, some groups only ever saw odd-numbered questions and others only even-numbered questions, with all pairs drawn from within the relevant subset. This was intended to test whether limiting the pool of items reduces cognitive load and leads to more stable judgements. Another manipulation concerned access to worked solutions: groups such as students_withoutsolutions viewed only the questions, whereas the remaining groups were given the corresponding model solutions alongside the items. Most judges made around 20 pairwise comparisons; the exception is students_withsolutions2, where each participant completed 40 comparisons. Across all conditions, the number of judges per dataset ranges from about 10 to just over 80, and comparisons involve either 10 or 20 items depending on the subset design.
+
+The ANON_20XX-20XX files contain the actual test scores (and completion times) for first-year students answering a similar set of 20 diagnostic questions over several academic years. These data provide the benchmark for “actual difficulty” against which we compare the difficulty estimates derived from comparative judgement.
+
+```{r import dataset, message=FALSE, echo=FALSE}
+## Import dataset
+Actual_grade_17 <- read_csv("ANON_2017-18diagtestSep.csv", na = c("", "NA", "-"))
+Actual_grade_18 <- read_csv("ANON_2018-19diagtestSep.csv", na = c("", "NA", "-"))
+Actual_grade_19 <- read_csv("ANON_2019-20diagtestSep.csv", na = c("", "NA", "-"))
+Actual_grade_20 <- read_csv("ANON_2020-21diagtestSep.csv", na = c("", "NA", "-"))
+Actual_grade_21 <- read_csv("ANON_2021-22diagtestSep.csv", na = c("", "NA", "-"))
+
+expert_even <- read_csv("experts-even.csv")
+expert_odd <- read_csv("experts-odd.csv")
+experts_withsolutions <- read_csv("experts-withsolutions.csv")
+
+student_even <- read_csv("students-even.csv")
+student_odd <- read_csv("students-odd.csv")
+
+students_withoutsolutions <- read_csv("students-withoutsolutions.csv")
+
+students_withsolutions <- read_csv("students-withsolutions.csv") # 20 judges, 20 comparisons
+students_withsolutions1 <- read_csv("students-withsolutions1.csv") # 10 judges, 20 comparisons
+students_withsolutions2 <- read_csv("students-withsolutions2.csv") # 10 judges, 40 comparisons
+
+```
+
+# Expert vs Student (withsolution/even/odd) Judgements
+## Purpose and Methods
+To judge how stable and trustworthy the different sets of judgements were, we focused on two summary measures. First, we used the scale separation reliability (SSR) from the Bradley–Terry model to see how well the estimated difficulty scale separates items and how closely it reflects observed performance. Second, we calculated split-half reliability (SHR) as an index of how internally consistent the comparative judgements are within each group.
+
+Following Kinnear et al. (2025), we treated values of SSR≥0.8 as indicating acceptable reliability. In our data, SSR ranged from 0.813 for students_withsolutions to 0.896 for students_even, so all three conditions exceeded this benchmark. In practical terms, both experts and students were generally able to distinguish between easier and harder questions for incoming first-years. Across most conditions, expert groups showed slightly higher SSR than student groups, with one notable exception: in the Even condition, students achieved the highest SSR (0.896), which may reflect the advantage of working with a smaller, more focused set of items. We also observed relatively high SSR values for the WithSolution datasets for both experts and students, suggesting that access to worked solutions may have helped participants form more accurate difficulty judgements.
+
+The SHR was further computed across the dataset, with values generally higher for experts compared to students, which indicates that experts tend to be more consistent in their judgements. The Even subset stood out once more as it showed the highest SHR values for both experts and students which further supports the idea that restricting item sets can enhance reliability when the overall number of comparisons remain sufficient. The lowest SHR was observed for the student Odd group of a value of 0.526, which falls below the commonly accepted 0.6 threshold, highlighting some variability in internal consistency, though it does not undermine the overall integrity of the scores. 
+
+```{r ExpertvsStudent, echo=FALSE}
+# WithSolution
+# Expert model
+sirt_messages <- capture.output(btm_results_expert_all <- sirt::btm(
+  data = experts_withsolutions %>%
+    select(candidate_chosen, candidate_not_chosen) %>%
+    mutate(result = 1) %>%
+    data.frame(),
+  maxiter = 400,
+  fix.eta = 0,
+  judge = experts_withsolutions$judge
+))
+btm_estimates_expert_all <- btm_results_expert_all$effects %>%
+  select(individual, expert_theta = theta, expert_se = se.theta)
+
+# Student model
+sirt_messages <- capture.output(btm_results_student_all <- sirt::btm(
+  data = students_withsolutions %>%
+    select(candidate_chosen, candidate_not_chosen) %>%
+    mutate(result = 1) %>%
+    data.frame(),
+  maxiter = 400,
+  fix.eta = 0,
+  judge = students_withsolutions$judge
+))
+btm_estimates_student_all <- btm_results_student_all$effects %>%
+  select(individual, student_theta = theta, student_se = se.theta)
+
+comparison_all <- left_join(btm_estimates_student_all, btm_estimates_expert_all, by = "individual")
+
+# Even
+# Expert
+sirt_messages <- capture.output(btm_results_expert_even <- sirt::btm(
+  data = expert_even %>%
+    select(candidate_chosen, candidate_not_chosen) %>%
+    mutate(result = 1) %>%
+    data.frame(),
+  maxiter = 400,
+  fix.eta = 0,
+  judge = expert_even$judge
+))
+btm_estimates_expert_even <- btm_results_expert_even$effects %>%
+  select(individual, expert_theta = theta)
+
+# Student
+sirt_messages <- capture.output(btm_results_student_even <- sirt::btm(
+  data = student_even %>%
+    select(candidate_chosen, candidate_not_chosen) %>%
+    mutate(result = 1) %>%
+    data.frame(),
+  maxiter = 400,
+  fix.eta = 0,
+  judge = student_even$judge
+))
+btm_estimates_student_even <- btm_results_student_even$effects %>%
+  select(individual, student_theta = theta)
+
+#odd
+# Expert
+sirt_messages <- capture.output(btm_results_expert_odd <- sirt::btm(
+  data = expert_odd %>%
+    select(candidate_chosen, candidate_not_chosen) %>%
+    mutate(result = 1) %>%
+    data.frame(),
+  maxiter = 400,
+  fix.eta = 0,
+  judge = expert_odd$judge
+))
+btm_estimates_expert_odd <- btm_results_expert_odd$effects %>%
+  select(individual, expert_theta = theta)
+
+# Student
+sirt_messages <- capture.output(btm_results_student_odd <- sirt::btm(
+  data = student_odd %>%
+    select(candidate_chosen, candidate_not_chosen) %>%
+    mutate(result = 1) %>%
+    data.frame(),
+  maxiter = 400,
+  fix.eta = 0,
+  judge = student_odd$judge
+))
+btm_estimates_student_odd <- btm_results_student_odd$effects %>%
+  select(individual, student_theta = theta)
+```
+
+
+## Table of SSR and SHR Values
+```{r SSR/SHR table, echo=FALSE}
+# SSR
+compute_ssr <- function(btm_result) {
+  btm_result$sepG^2 / (1 + btm_result$sepG^2)
+}
+
+datasets_expert <- list(btm_results_expert_all, btm_results_expert_even, btm_results_expert_odd)
+datasets_student <- list(btm_results_student_all, btm_results_student_even, btm_results_student_odd)
+dataset_names <- c("WithSolution", "Even", "Odd")
+
+ssr_table <- tibble(
+  Dataset = dataset_names,
+  Expert_SSR = map_dbl(datasets_expert, compute_ssr),
+  Student_SSR = map_dbl(datasets_student, compute_ssr)
+)
+# SHR
+compute_split_half_irr <- function(decisions_data) {
+  decisions <- decisions_data %>%
+    mutate(winning_column = 1) %>%
+    select(candidate_chosen, candidate_not_chosen, winning_column, judge)
+  
+  judge_group1 <- decisions %>% distinct(judge) %>% slice_sample(prop = 0.5)
+  judge_group2 <- decisions %>% distinct(judge) %>% anti_join(judge_group1, by = "judge")
+  
+  judgements1 <- decisions %>% semi_join(judge_group1, by = "judge")
+  judgements2 <- decisions %>% semi_join(judge_group2, by = "judge")
+  
+  btm1 <- purrr::quietly(sirt::btm)(judgements1 %>% data.frame, maxit = 400, fix.eta = 0)$result
+  btm2 <- purrr::quietly(sirt::btm)(judgements2 %>% data.frame, maxit = 400, fix.eta = 0)$result
+  
+  merged <- merge(btm1$effects, btm2$effects, by = "individual")
+  return(cor(merged$theta.x, merged$theta.y, method = "pearson"))
+}
+
+# deine dataset
+sh_data_list <- list(
+  WithSolution_Expert = experts_withsolutions,
+  WithSolution_Student = students_withsolutions,
+  Even_Expert = expert_even,
+  Even_Student = student_even,
+  Odd_Expert = expert_odd,
+  Odd_Student = student_odd
+)
+
+# SHR
+set.seed(10108)
+shr_results_split <- map_df(names(sh_data_list), function(name) {
+  data <- sh_data_list[[name]]
+  shr_vals <- replicate(100, compute_split_half_irr(data))
+  tibble(GroupName = name, SHR = median(shr_vals))
+}) %>%
+  separate(GroupName, into = c("Dataset", "Group"), sep = "_")
+
+# SSR
+ssr_long <- ssr_table %>%
+  pivot_longer(cols = c(Expert_SSR, Student_SSR),
+               names_to = "Group",
+               names_pattern = "(.*)_SSR",
+               values_to = "SSR")
+
+# Combine table
+reliability_table <- left_join(ssr_long, shr_results_split, by = c("Dataset", "Group")) %>%
+  select(Dataset, Group, SSR, SHR) %>%
+  arrange(factor(Dataset, levels = c("WithSolution", "Even", "Odd")),
+          factor(Group, levels = c("Expert", "Student")))
+
+kable(reliability_table)
+```
+
+## Table of Correlation Values
+We calculated Pearson correlation coefficients for the three datasets and found that the values were very similar across conditions and all statistically significant.
+```{r correlation, echo=FALSE}
+
+# Comparison and correlation
+compute_correlation <- function(student_df, expert_df, group_name) {
+  comparison <- left_join(student_df, expert_df, by = "individual")
+  
+  correlation(comparison %>% select(expert_theta, student_theta), method = "pearson") %>%
+    mutate(Group = group_name)
+}
+
+# combine result
+cor_results <- list(
+  "WithSolution" = list(student = btm_estimates_student_all, expert = btm_estimates_expert_all),
+  "Even"         = list(student = btm_estimates_student_even, expert = btm_estimates_expert_even),
+  "Odd"          = list(student = btm_estimates_student_odd, expert = btm_estimates_expert_odd)
+) %>%
+  purrr::imap_dfr(~ compute_correlation(.x$student, .x$expert, .y))
+
+# tidy table
+combined_result <- cor_results %>% 
+  select(Group, Parameter1, Parameter2, r, CI_low, CI_high, t, df_error, p)
+
+# print
+kable(combined_result)
+
+```
+
+We also visualised the relationship between experts and students, with error bar displayed. There exists a positive relationship.
+```{r expert vs student plot, echo=FALSE, message=FALSE}
+# Merge & Plot
+comparison_all %>%
+  ggplot(aes(x = expert_theta, y = student_theta)) +
+  geom_point(color = "blue", size = 3, alpha = 0.8) +
+  geom_text_repel(aes(label = individual), size = 3) +
+  geom_errorbar(aes(ymin = student_theta - student_se, ymax = student_theta + student_se), 
+                width = 0.05, color = "black") +
+  geom_errorbarh(aes(xmin = expert_theta - expert_se, xmax = expert_theta + expert_se), 
+                 height = 0.05, color = "black") +
+  geom_smooth(method = "lm", se = FALSE, color = "gray", linetype = "dashed") +
+  ggpubr::stat_cor(method = "pearson") +
+  labs(title = "With Solution: Expert vs Student",
+       x = "Expert Theta", 
+       y = "Student Theta") +
+  theme_minimal(base_size = 13)
+
+```
+
+We also compared the Bradley-Terry model with the raw scores for expert vs student with full solutions, and again noticed little differences. 
+```{r Raw visual, echo=FALSE, eval=FALSE}
+# expert_data add judge_group = "expert"
+experts_withsolutions<- experts_withsolutions %>%
+  mutate(judge_group = "expert")
+
+# student_data add judge_group = "student"
+students_withsolutions <- students_withsolutions %>%
+  mutate(judge_group = "student")
+
+withsolution_combined <- bind_rows(experts_withsolutions, students_withsolutions)
+
+rigour_btm_results <- withsolution_combined %>% 
+  nest(.by = judge_group) %>% 
+  mutate(
+    btm_results = purrr::map(data, \(x)
+                             purrr::quietly(sirt::btm)(
+                               x %>% transmute(candidate_chosen, candidate_not_chosen, col = 1) %>% data.frame,
+                               maxit = 400,
+                               fix.eta = 0,
+                               ignore.ties = TRUE
+                             )$result
+    )
+  ) %>% 
+  select(-data)
+
+rigour_scores <- rigour_btm_results %>% 
+  mutate(effects = purrr::map(btm_results, \(x) x$effects)) %>% 
+  unnest(effects) %>% 
+  select(-btm_results)
+
+rigour_scores %>% 
+  filter(judge_group %in% c("expert", "student")) %>% 
+  select(judge_group, id, propscore, theta) %>% 
+  pivot_longer(cols = c(propscore, theta), names_to = "method") %>% 
+  mutate(method = case_match(method, "theta" ~ "Bradley-Terry", "propscore" ~ "Raw score")) %>% 
+  pivot_wider(names_from = judge_group, values_from = value) %>% 
+  ggplot(aes(x = expert, y = student)) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, color = "#999999", linewidth = 0.2) +
+  geom_point(size = 2) +
+  geom_text(aes(label = id), vjust = 1, hjust = 0, nudge_x = 0.01, nudge_y = -0.01, color = "black") +
+  ggpubr::stat_cor() +
+  facet_wrap(~ method, scales = "free")+
+  theme_minimal()
+
+```
+Overall, the correlation results and the reliability estimates suggest that our findings are reasonably robust. The comparative judgement tasks produced consistent difficulty scores across different groups of judges different item subsets, which gives us confidence that CJ is a useful and reliable way to infer perceived difficulty in this diagnostic mathematics setting.
+
+
+# Alignment with Actual Difficulty (Expert & Student vs Real Scores)
+
+##Actual difficulty estimation
+To quantify actual item difficulty, we drew on performance data from the Mathematics Diagnostic Test used at the University of Edinburgh. This online assessment, delivered through an e-assessment platform, covers core school-level mathematics such as algebra, trigonometry, and introductory calculus. Students sit the test in a single 90-minute session. Although it is not compulsory, it is strongly recommended for all new entrants, and in our analysis we only retained complete attempts that passed basic validity checks.
+
+Mean scores for each of the 20 questions were calculated to reflect actual difficulty. Lower average scores indicate that fewer students answered the question correctly, and thus reflect greater difficulty. These scores represent observed student performance and serve as a baseline for comparison. We then compared these rankings to those derived from Bradley-Terry models of expert and student judgements to assess how well their perceived difficulty aligned with actual difficulty.
+
+
+```{r Actual data, message=FALSE, echo=FALSE}
+# Combine into one data frame
+clean_diag <- function(df) {
+  df %>%
+    mutate(across(everything(), as.character)) %>%   # unify all cols to character
+    mutate(across(matches("^Q([1-9]|1[0-9]|20)\\.\\.5\\.00$"), ~ suppressWarnings(as.numeric(.)))) # numeric Q1–Q20
+}
+
+Actual17 <- clean_diag(Actual_grade_17)
+Actual18 <- clean_diag(Actual_grade_18)
+Actual19 <- clean_diag(Actual_grade_19)
+Actual20 <- clean_diag(Actual_grade_20)
+Actual21 <- clean_diag(Actual_grade_21)
+
+all_years <- bind_rows(Actual17, Actual18, Actual19, Actual20, Actual21)
+# Select only the question columns and Force conversion to numeric (exclude "-" entries)
+grade_questions <- all_years %>%
+  select(matches("^Q([1-9]|1[0-9]|20)\\.\\.5\\.00$")) %>%
+  mutate(across(everything(), ~ suppressWarnings(as.numeric(.))))
+
+# Calculate the ground score
+average_scores <- grade_questions %>%
+  summarise(across(
+    everything(),
+    list(
+      total = ~ sum(., na.rm = TRUE),          # number correct
+      count = ~ sum(!is.na(.)),                # number attempted
+      average = ~ mean(., na.rm = TRUE),       # proportion correct
+      sd = ~ sd(., na.rm = TRUE)               # SD of Bernoulli (per item)
+    ),
+    .names = "{.col}_{.fn}"
+  )) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = c("Question", ".value"),
+    names_sep = "_"
+  ) %>%
+  mutate(
+    Question = str_extract(Question, "\\d+"),
+    sem = sd / sqrt(count),
+    average = round(average, 3),
+    sd = round(sd, 3),
+    sem = round(sem, 3)
+  )
+
+# View results
+print(average_scores)
+
+# plot the average score
+ggplot(average_scores, aes(x = reorder(Question, average), y = average)) +
+  geom_col(fill = "lightblue", alpha = 0.8, width = 0.7) +
+  geom_errorbar(aes(ymin = average - sem, ymax = average + sem),
+                width = 0.2, color = "gray", linewidth = 0.5) +
+  geom_text(aes(label = round(average, 2)),
+            hjust = -0.2, size = 3.2, color = "black") +
+  coord_flip() +
+  labs(
+    title = "Average Score by Question (with SEM)",
+    x = "Question",
+    y = "Mean Score ± SEM"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.y = element_text(size = 11, face = "bold"),
+    axis.text.x = element_text(size = 10),
+    plot.title = element_text(face = "bold", size = 14, hjust = 0.5)
+  )
+
+```
+
+```{r Actual Visualisation, message=FALSE, echo = FALSE}
+# Merge average scores with expert theta + standard error
+expert_vs_actual <- btm_estimates_expert_all %>%
+  mutate(Question = paste0(individual)) %>%
+  left_join(average_scores %>% mutate(Question = str_extract(Question, "\\d+")), by = "Question")
+
+# Merge average scores with student theta + standard error
+student_vs_actual <- btm_estimates_student_all %>%
+  mutate(Question = paste0(individual)) %>%
+  left_join(average_scores %>% mutate(Question = str_extract(Question, "\\d+")), by = "Question")
+
+# Expert plot
+plot_expert <- expert_vs_actual %>%
+  ggplot(aes(x = average, y = expert_theta)) +
+  geom_errorbar(aes(ymin = expert_theta - expert_se, ymax = expert_theta + expert_se),
+                width = 0.02, color = "gray", linewidth = 0.4) +
+  geom_errorbarh(aes(xmin = average - sem, xmax = average + sem),
+                 height = 0.02, color = "gray", linewidth = 0.4) +
+  geom_point(size = 3, color = "cyan", alpha = 0.9) +
+  geom_text(aes(label = Question), hjust = -0.2, vjust = 0.5, size = 3) +
+  geom_smooth(method = "lm", se = FALSE, color = "cyan", linetype = "dashed") +
+  ggpubr::stat_cor(method = "pearson", label.x.npc = "left", label.y.npc = "top") +
+  labs(
+    title = "Expert-Perceived Difficulty vs Actual Question Performance",
+    x = "Average Score (Higher = Easier)",
+    y = "Expert Estimated Difficulty (θ)"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 14, hjust = 0.5),
+    panel.grid.minor = element_blank()
+  )
+
+# Student plot
+plot_student <- student_vs_actual %>%
+  ggplot(aes(x = average, y = student_theta)) +
+  geom_errorbar(aes(ymin = student_theta - student_se, ymax = student_theta + student_se),
+                width = 0.02, color = "gray", linewidth = 0.4) +
+  geom_errorbarh(aes(xmin = average - sem, xmax = average + sem),
+                 height = 0.02, color = "gray", linewidth = 0.4) +
+  geom_point(size = 3, color = "darkgreen", alpha = 0.9) +
+  geom_text(aes(label = Question), hjust = -0.2, vjust = 0.5, size = 3) +
+  geom_smooth(method = "lm", se = FALSE, color = "darkgreen", linetype = "dashed") +
+  ggpubr::stat_cor(method = "pearson", label.x.npc = "left", label.y.npc = "top") +
+  labs(
+    title = "Student-Perceived Difficulty vs Actual Question Performance",
+    x = "Average Score (Higher = Easier)",
+    y = "Student Estimated Difficulty (θ)"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 14, hjust = 0.5),
+    panel.grid.minor = element_blank()
+  )
+
+
+# Display the two plots stacked vertically
+plot(plot_expert / plot_student)
+
+cor_expert_actual <- correlation(
+  expert_vs_actual %>% select(average, expert_theta),
+  method = "pearson"
+)
+
+cor_expert_actual
+```
+
+To evaluate alignment between perceived and actual difficulty, we correlated each group’s Bradley–Terry estimates (θ) with the average proportion correct for each question. The corresponding scatterplots show a clear negative association in both groups: items judged to be harder (higher θ) tend to attract lower mean scores, which is exactly what we would expect if the perception of difficulty reflects genuine challenge.
+
+For the expert group, the association was strong (\(r = –0.71, p < 0.001\)), indicating that their judgments closely mirrored student performance. The student group also exhibited a moderate but statistically significant negative correlation (\(r = –0.54, p = 0.014\)), suggesting that students can usually tell which questions are harder, but with more noise in their ratings.
+
+These results indicate that both experts and students have a reasonably accurate sense of item difficulty, with experts showing a closer alignment with actual student performance, plausibly due to greater teaching experience. While overall patterns were consistent, certain items deviated from expectations. For example, question 10 was perceived as difficult but performed well, whereas question 14 was underestimated by students. Therefore, the difference between individual questions should be considered as a factor for further analysis. 
+
+# Factors Affecting Student Judgement Reliability
+
+Although the main focus of this project is on how accurately students and experts can judge the difficulty of mathematical questions, it is also natural to ask what shapes the quality of those student judgements. With this in mind, we carried out two additional comparisons between student groups under different conditions.
+
+First, we examined whether access to worked solutions changes how students perceive item difficulty by comparing two groups: one that saw the questions together with model solutions and one that saw only the questions. We then compared the “with_solutions” and “with_solutions2” groups, which together contributed the same total number of comparisons (400), to see how far judgement reliability depends on how that workload is distributed across students.
+
+
+## Students: Comparing With vs Without Solution
+
+To compare perceived difficulty rankings for students with and without solutions, we looked at their Bradley–Terry θ estimates across all 20 items. The Pearson correlation between the two sets of estimates was high and statistically significant(r = 0.83, 95% CI = [0.60, 0.93], p<0.001), indicating that students ranked the questions in a broadly similar way regardless of whether they had access to model solutions.
+
+```{r With-without data, echo=FALSE}
+
+
+# Fit BT model for WITH solution
+sirt_messages <- capture.output(
+  btm_students_with <- sirt::btm(
+    data = students_withsolutions %>%
+      select(candidate_chosen, candidate_not_chosen) %>%
+      mutate(result = 1) %>%
+      data.frame(),
+    maxiter = 400,
+    fix.eta = 0,
+    judge = students_withsolutions$judge
+  )
+)
+
+theta_with <- btm_students_with$effects %>%
+  select(individual, theta_with = theta, se_with = se.theta)
+
+# Fit BT model for WITHOUT solution
+sirt_messages <- capture.output(
+  btm_students_without <- sirt::btm(
+    data = students_withoutsolutions %>%
+      select(candidate_chosen, candidate_not_chosen) %>%
+      mutate(result = 1) %>%
+      data.frame(),
+    maxiter = 400,
+    fix.eta = 0,
+    judge = students_withoutsolutions$judge
+  )
+)
+
+theta_without <- btm_students_without$effects %>%
+  select(individual, theta_without = theta, se_without = se.theta)
+
+```
+
+```{r with-without correlation, echo=FALSE}
+# Merge results
+theta_compare <- left_join(theta_with, theta_without, by = "individual")
+# Correlation test
+correlation::correlation(
+  theta_compare %>% select(theta_with, theta_without),
+  method = "pearson"
+)
+
+theta_compare_summary <- theta_compare %>%
+  summarise(
+    mean_with = mean(theta_with),
+    mean_without = mean(theta_without),
+    sd_with = sd(theta_with),
+    sd_without = sd(theta_without),
+    mean_diff = mean(theta_with - theta_without)
+  )
+
+
+ggplot(theta_compare, aes(x = theta_without, y = theta_with)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dotted", color = "gray") +
+  geom_point(size = 3, color="cyan", alpha = 0.8) +
+  geom_text(aes(label = factor(individual)), vjust = -0.5, size = 3.2) +
+  geom_errorbar(aes(ymin = theta_with - se_with, ymax = theta_with + se_with),
+                width = 0.05, color = "gray") +
+  geom_errorbarh(aes(xmin = theta_without - se_without, xmax = theta_without + se_without),
+                 height = 0.05, color = "gray") +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+              color = "cadetblue2", linetype = "dashed") +
+  ggpubr::stat_cor(method = "pearson", label.x.npc = "left", label.y.npc = "top") +
+  labs(
+    title = "Perceived Question Difficulty: With vs Without Solution",
+    subtitle = "Each point = one question; dashed = linear fit; dotted = equality line",
+    x = expression("Without Solution"~hat(theta)),
+    y = expression("With Solution"~hat(theta))
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 14, hjust = 0.5),
+    plot.subtitle = element_text(size = 11, hjust = 0.5)
+  )
+```
+
+SSR summarises how well the estimated difficulty scale reflects patterns in actual student performance. For the student groups, SSR values were 0.813 (with solutions) and 0.816 (without solutions). The corresponding split-half reliabilities (SHR), which capture internal consistency, were 0.583 and 0.580. These near-identical values suggest that solution access had little impact on either reliability or predictive accuracy of the rankings.
+
+```{r with-without SHR-SSR, echo=FALSE}
+students_with <- students_withsolutions %>%
+  mutate(judge_group = "with_solution")
+students_without <- students_withoutsolutions %>%
+  mutate(judge_group = "without_solution")
+# Combine two student groups
+student_combined <- bind_rows(students_with, students_without)
+
+# === SHR function (same as before) ===
+compute_split_half_irr <- function(decisions_data) {
+  decisions <- decisions_data %>%
+    mutate(winning_column = 1) %>%
+    select(candidate_chosen, candidate_not_chosen, winning_column, judge)
+  
+  judge_group1 <- decisions %>% distinct(judge) %>% slice_sample(prop = 0.5)
+  judge_group2 <- decisions %>% distinct(judge) %>% anti_join(judge_group1, by = "judge")
+  
+  judgements1 <- decisions %>% semi_join(judge_group1, by = "judge")
+  judgements2 <- decisions %>% semi_join(judge_group2, by = "judge")
+  
+  btm1 <- purrr::quietly(sirt::btm)(judgements1 %>% data.frame, maxit = 400, fix.eta = 0)$result
+  btm2 <- purrr::quietly(sirt::btm)(judgements2 %>% data.frame, maxit = 400, fix.eta = 0)$result
+  
+  merged <- merge(btm1$effects, btm2$effects, by = "individual")
+  return(cor(merged$theta.x, merged$theta.y, method = "pearson"))
+}
+
+# === Compute SHR for both student groups ===
+set.seed(10108)
+shr_student_solution <- student_combined %>%
+  nest(.by = judge_group) %>%
+  mutate(
+    split_half_irr = purrr::map(data, \(x) replicate(100, compute_split_half_irr(x)))
+  ) %>%
+  unnest(split_half_irr) %>%
+  summarise(SHR = median(split_half_irr), .by = judge_group)
+
+
+# =========================
+# Compute SSR
+# =========================
+
+# Fit BTM model separately to get sepG values for SSR
+# === SSR for students_with ===
+sirt_messages_with <- capture.output(
+  btm_students_with <- sirt::btm(
+    data = students_with %>%
+      select(candidate_chosen, candidate_not_chosen) %>%
+      mutate(result = 1) %>%
+      data.frame(),
+    maxiter = 400,
+    fix.eta = 0,
+    judge = students_with$judge
+  )
+)
+
+# === SSR for students_without ===
+sirt_messages_without <- capture.output(
+  btm_students_without <- sirt::btm(
+    data = students_without %>%
+      select(candidate_chosen, candidate_not_chosen) %>%
+      mutate(result = 1) %>%
+      data.frame(),
+    maxiter = 400,
+    fix.eta = 0,
+    judge = students_without$judge
+  )
+)
+
+# Compute SSR values
+ssr_student_solution <- tibble(
+  judge_group = c("with_solution", "without_solution"),
+  SSR = c(
+    btm_students_with$sepG^2 / (1 + btm_students_with$sepG^2),
+    btm_students_without$sepG^2 / (1 + btm_students_without$sepG^2)
+  )
+)
+
+# =========================
+# -----Combine SSR + SHR------
+# =========================
+reliability_student_solution <- left_join(
+  ssr_student_solution,
+  shr_student_solution,
+  by = "judge_group"
+) %>%
+  mutate(Dataset = case_when(
+    judge_group == "with_solution" ~ "With Solution",
+    judge_group == "without_solution" ~ "Without Solution"
+  )) %>%
+  select(Dataset, SSR, SHR)
+
+# Print final reliability table
+kable(reliability_student_solution)
+```
+
+The figure below shows the perceived difficulty of each question under the two conditions.Because the items have been reordered by θ for the with-solution group, that curve appears relatively smooth and monotone. In contrast, the without-solution group shows a more irregular pattern and a less monotonic structure, suggesting greater variability or uncertainty in their difficulty judgements. Despite the pattern variance, the two groups have similar upward trends. 
+
+```{r with-without plot, echo=FALSE}
+# Fit BTM per judge group
+btm_results_students <- student_combined %>%
+  nest(.by = judge_group) %>%
+  mutate(
+    btm_results = purrr::map(
+      data,
+      \(x) {
+        purrr::quietly(sirt::btm)(
+          x %>%
+            transmute(
+              candidate_chosen,
+              candidate_not_chosen,
+              result = 1
+            ) %>%
+            data.frame(),
+          maxiter = 400,
+          fix.eta = 0,
+          ignore.ties = TRUE
+        )$result
+      }
+    )
+  ) %>%
+  select(-data)
+
+# Extract theta estimates
+theta_scores_students <- btm_results_students %>%
+  mutate(effects = purrr::map(btm_results, \(x) x$effects)) %>%
+  unnest(effects) %>%
+  select(-btm_results)
+
+theta_scores_students %>%
+  left_join(
+    theta_scores_students %>%
+      filter(judge_group == "with_solution") %>%
+      select(id, with_theta = theta),
+    join_by(id)
+  ) %>%
+  mutate(
+    proof = as.factor(id) %>% fct_reorder(with_theta),
+    judge_group = fct_relevel(judge_group, "with_solution", "without_solution")
+  ) %>%
+  ggplot(aes(x = theta, y = proof)) +
+  geom_point() +
+  facet_grid(cols = vars(judge_group)) +
+  labs(title = "Perceived Difficulty by Students (With vs Without Solution)",
+       x = "Theta", y = "Proof")+
+  theme_minimal()
+```
+
+To summarise, we compared the difficulty rankings between students who completed the task with and without model solutions. The Pearson correlation between the two groups' theta estimates was high, indicating strong agreement in overall rankings. The reliability table was also similar. These results suggest that access to solutions had minimal impact on both the accuracy and consistency of student judgements. 
+
+
+## Students: Compare with Solution vs Solution2 
+
+To see whether the way we spread the workload across students had any impact on reliability, we then turned to two groups who both judged all 20 questions with access to model solutions. In students_withsolutions, we had more students (20) each making fewer comparisons, whereas in students_withsolutions2 we had fewer students (10) each making more comparisons. The total number of pairwise judgements was kept roughly constant at about 400 in both cases.
+
+```{r withsol data, echo=FALSE}
+# ===============================
+# Fit BTM model for students_withsolutions
+# ===============================
+sirt_messages <- capture.output(btm_results_studentswithsolution <- sirt::btm(
+  data = students_withsolutions %>%
+    select(candidate_chosen, candidate_not_chosen) %>%
+    mutate(result = 1) %>%
+    data.frame(),
+  maxiter = 400,
+  fix.eta = 0,
+  judge = students_withsolutions$judge
+))
+btm_estimates_studentswithsolution <- btm_results_studentswithsolution$effects %>%
+  select(individual, theta_withsol = theta, se_withsol = se.theta)
+
+# ===============================
+# Fit BTM model for students_withsolutions2
+# ===============================
+sirt_messages <- capture.output(btm_results_studentswithsolution2 <- sirt::btm(
+  data = students_withsolutions2 %>%
+    select(candidate_chosen, candidate_not_chosen) %>%
+    mutate(result = 1) %>%
+    data.frame(),
+  maxiter = 400,
+  fix.eta = 0,
+  judge = students_withsolutions2$judge
+))
+btm_estimates_studentswithsolution2 <- btm_results_studentswithsolution2$effects %>%
+  select(individual, theta_withsol2 = theta, se_withsol2 = se.theta)
+
+# ===============================
+# Merge & Compare
+# ===============================
+comparison_withsolution <- left_join(btm_estimates_studentswithsolution, btm_estimates_studentswithsolution2, by = "individual")
+```
+
+When we compared the Bradley–Terry θ estimates for these two groups, the Pearson correlation between the two theta estimates was moderate, r = 0.64, p = 0.002, suggesting a reasonable level of agreement. Though it was notably lower than the correlation observed between the with and without solution groups. This indicates some variability in difficulty rankings between the two groups.
+
+```{r withsol correlation, echo=FALSE}
+# Correlation
+comparison_withsolution %>%
+  select(theta_withsol, theta_withsol2) %>%
+  drop_na() %>%  # ensure no NA rows cause errors
+  correlation(method = "pearson")
+```
+
+
+The two groups show extremely strong positive correlations (both 0.996) between raw values and BT models coefficients, indicating minimal differences. 
+```{r correlaion table, echo=FALSE}
+# ===============================
+# SECTION 1: SSR - students_withsolutions & students_withsolutions2
+# ===============================
+ssr_compare_table <- tibble(
+  Dataset = c("students_withsolutions", "students_withsolutions2"),
+  SSR = c(
+    btm_results_studentswithsolution$sepG^2 / (1 + btm_results_studentswithsolution$sepG^2),
+    btm_results_studentswithsolution2$sepG^2 / (1 + btm_results_studentswithsolution2$sepG^2)
+  )
+)
+
+
+# ===============================
+# SECTION 2: SHR - students_withsolutions & students_withsolutions2
+# ===============================
+compute_split_half_irr <- function(decisions_data) {
+  decisions <- decisions_data %>%
+    mutate(winning_column = 1) %>%
+    select(candidate_chosen, candidate_not_chosen, winning_column, judge)
+  
+  judge_group1 <- decisions %>% distinct(judge) %>% slice_sample(prop = 0.5)
+  judge_group2 <- decisions %>% distinct(judge) %>% anti_join(judge_group1, by = "judge")
+  
+  judgements1 <- decisions %>% semi_join(judge_group1, by = "judge")
+  judgements2 <- decisions %>% semi_join(judge_group2, by = "judge")
+  
+  btm1 <- purrr::quietly(sirt::btm)(judgements1 %>% data.frame(), maxit = 400, fix.eta = 0)$result
+  btm2 <- purrr::quietly(sirt::btm)(judgements2 %>% data.frame(), maxit = 400, fix.eta = 0)$result
+  
+  merged <- merge(btm1$effects, btm2$effects, by = "individual")
+  return(cor(merged$theta.x, merged$theta.y, method = "pearson"))
+}
+
+set.seed(10108)
+shr_compare_table <- tibble(
+  Dataset = c("students_withsolutions", "students_withsolutions2"),
+  SHR = c(
+    median(replicate(100, compute_split_half_irr(students_withsolutions))),
+    median(replicate(100, compute_split_half_irr(students_withsolutions2)))
+  )
+)
+# ===============================
+# SECTION 3: Raw Score vs Theta
+# ===============================
+compare_raw_vs_theta <- function(btm_result) {
+  btm_result$effects %>%
+    select(theta, propscore) %>%
+    drop_na() %>%
+    correlation::correlation(
+      method = "pearson",
+      p_adjust = "none"
+    )
+}
+
+raw_vs_theta_list <- list(
+  Studentswithsolution = btm_results_studentswithsolution,
+  Studentswithsolution2 = btm_results_studentswithsolution2
+)
+
+raw_vs_theta_table <- purrr::map_df(
+  names(raw_vs_theta_list),
+  function(name) {
+    res <- compare_raw_vs_theta(raw_vs_theta_list[[name]])
+    
+    tibble(
+      Dataset = name,
+      r = round(res$r, 3),
+      CI = paste0("[", round(res$CI_low, 3), ", ", round(res$CI_high, 3), "]"),
+      p = signif(res$p, 3)
+    )
+  }
+)
+
+kable(raw_vs_theta_table)
+```
+
+The reliability table of the two groups also differed. While SSR remained relatively high in both groups (0.813 and 0.757), SHR for group "withsolutions" (0.583) is significantly higher than "withsolutions2" (0.259). This suggests that asking each student to make more comparisons may actually have introduced extra inconsistency, perhaps because of fatigue, reduced concentration, or waning engagement.
+```{r ssr+shr, echo=FALSE}
+# ===============================
+# SECTION 4: Combine SSR + SHR
+# ===============================
+reliability_table <- left_join(ssr_compare_table, shr_compare_table, by = "Dataset")
+kable(reliability_table)
+```
+
+When comparing 20 and 40 comparisons per student by visualisation, the ranking of perceived difficulty was more stable in the 20-comparison condition. With 20 comparisons per student, the 
+θ estimates produce a clear and orderly difficulty ranking, whereas under the 40-comparison condition the pattern is more scattered and less monotone. This aligns with the much lower SHR value (0.26), suggesting that more comparisons did not improve, and may have reduced, the reliability of student judgements.
+
+```{r withsol plot, echo=FALSE}
+# Combine long-form theta datasets
+theta_withsol_long <- btm_estimates_studentswithsolution %>%
+  mutate(judge_group = "20 comparisons") %>%
+  rename(theta = theta_withsol, se = se_withsol)
+
+theta_withsol2_long <- btm_estimates_studentswithsolution2 %>%
+  mutate(judge_group = "40 comparisons") %>%
+  rename(theta = theta_withsol2, se = se_withsol2)
+
+theta_combined <- bind_rows(theta_withsol_long, theta_withsol2_long)
+
+# Order items by 20-comparison theta
+theta_order <- theta_withsol_long %>%
+  arrange(theta) %>%
+  pull(individual) %>%
+  unique()
+
+# Plot
+theta_plot <- theta_combined %>%
+  mutate(
+    individual = factor(individual, levels = theta_order),
+    judge_group = factor(
+      judge_group,
+      levels = c("20 comparisons", "40 comparisons")
+    )
+  ) %>%
+  ggplot(aes(x = theta, y = individual, color = judge_group)) +
+  geom_point(size = 2) +
+  facet_grid(cols = vars(judge_group)) +
+  labs(
+    title = "Perceived Difficulty by Students (20 vs 40 Comparisons)",
+    x = "Bradley–Terry θ Estimate",
+    y = "Problem / Candidate"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.major.y = element_line(color = "grey85"),
+    legend.position = "none"
+  )
+
+theta_plot
+
+```
+
+Overall, students who worked with model solutions gave reasonably consistent difficulty rankings across the two datasets: the correlation between their θ estimates was r=0.64, and both groups had SSR values above 0.75. However, the sharp drop in SHR from 0.58 to 0.26 shows that when each student was asked to make more comparisons, their individual judgements became less consistent. In other words, increasing the number of comparisons per student appears to introduce extra noise, even when solutions are available.
+
+Stepping back, student difficulty judgements were broadly similar whether or not they had access to model solutions, as reflected by the comparable SSR and SHR values in those conditions. The more striking effect came from how the workload was distributed: when the same total number of comparisons was concentrated in fewer students, internal consistency (SHR) dropped markedly. This suggests that while model solutions have limited impact, distributing comparisons across more students leads to more reliable judgments.
+
+# Limitations
+We see three main sets of limitations in this study: those related to measurement and modelling, to the data we used, and to the design of the study.
+
+First, we only had 20 items, so all analyses were done at the level of question means. This meant we could not fit more detailed regression models or study item-level residuals in a meaningful way. The Bradley–Terry model also assumes a single difficulty dimension and does not capture possible interactions between topic, layout, and other item features.
+
+Second, the diagnostic tests from 2017–2021 used very similar, but not identical, versions of the 20 questions. In our analysis we treated them as equivalent and pooled across years, so any small year-to-year changes in wording or cohort may have been ignored. We also lacked an independent replication group of judges, so we could not estimate inter-rater reliability directly and relied on split-half reliability, which is known to underestimate the true value.
+
+Finally, all performance data came from first-year engineering students at one university and all judges were either mathematics staff or students from the same engineering context. As a result, our findings are specific to this population and test, and may not generalise to students with different backgrounds or to other kinds of mathematics assessment.
+
+# Suggestions
+
+For future work, several straightforward extensions follow from these limitations. 
+
+On the measurement side, it would be useful to increase the number of items or develop parallel test forms so that perceived difficulty could be regressed on item features such as topic, representation and algebraic structure, and to allow for multidimensional or hierarchical extensions of the Bradley–Terry model where appropriate. 
+
+From a data perspective, if the diagnostic continues to evolve over time, new items could be calibrated against a small set of anchor questions rather than simply pooled with earlier versions, and independent replication groups together with a few repeated comparisons per judge would make it possible to estimate inter-rater and within-judge reliability directly.
+
+Finally, at the design level, similar CJ tasks could be run with students from other degree programmes and institutions, in order to test generalisability. In light of our findings on workload, future designs should also prioritise distributing a moderate number of comparisons across more students, rather than concentrating many comparisons on a small group of judges.
+
+# Conclusion
+
+This project set out to examine how well experts and students judge the difficulty of mathematics questions, and how these judgements relate to actual performance on a diagnostic test. Using comparative judgement and the Bradley–Terry model, we turned pairwise “which is harder?” decisions into continuous difficulty estimates and compared them across groups and against multi-year item scores.
+
+Experts and students showed moderate agreement in their rankings of item difficulty when given model solutions, suggesting a shared sense of which questions are harder. However, expert judgements were more internally consistent and more closely aligned with actual student performance, as seen in higher reliability values and a stronger correlation with average scores. On the student side, access to model solutions made little difference, whereas the way we distributed the workload did: spreading the same total number of comparisons across more students produced substantially higher split-half reliability than asking fewer students to make many comparisons.
+
+Overall, our results indicate that comparative judgement combined with the Bradley–Terry model is a useful way to quantify perceived difficulty in diagnostic mathematics tests. Expert input appears particularly valuable for predicting which items students will find challenging, while student judgements still provide useful and somewhat noisier insight into how difficulty is perceived at the point of entry.
+
+
+# References
+
+Bradley, R. A., & Terry, M. E. (1952). Rank analysis of incomplete block designs: I. The method of paired comparisons. Biometrika, 39(3/4), 324–345. https://doi.org/10.2307/2334029
+
+Jones, I., & Davies, B. (2024). Comparative judgement in education research. International Journal of Research & Method in Education, 47(2), 170181. https://doi.org/10.1080/1743727X.2023.2242273
+
+Kinnear, G., Jones, I., & Davies, B. (2025). Comparative judgement as a research tool: A meta-analysis of application and reliability. https://doi.org/10.31219/osf.io/c9q3b_v1
+
+Verhavert, S., De Maeyer, S., Donche, V., & Coertjens, L. (2018). Scale separation reliability: What does it mean in the context of comparative judgment? Applied Psychological Measurement, 42(6), 428–445. https://doi.org/10.1177/0146621617748321
